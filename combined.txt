@@ -142,7 +142,7 @@ import fs from "node:fs";
 import path from "node:path";
 const PUBLIC_URL = (
     process.env.PUBLIC_URL ||
-    "https://fireworkproductcatalogs.vercel.app"
+    "https://firework-product-catalogs-backup.vercel.app"
 ).replace(/\/+$/, "");
 const MEDIA_PATH = "2026/media/";
 // ==========================================
@@ -212,22 +212,8 @@ function escapeHTML(value) {
 // PRODUCT MEDIA PATH
 // EXACTLY SAME AS MAIN CATALOGUE SCRIPT
 // ==========================================
-function getProductFolder(product) {
-    const paddedID = String(product.id).padStart(3, "0");
-    return (
-        MEDIA_PATH +
-        paddedID +
-        "_" +
-        encodeURIComponent(product.code) +
-        "/"
-    );
-}
 function getProductImage(product) {
-    return (
-        getProductFolder(product) +
-        encodeURIComponent(product.name) +
-        ".jpg"
-    );
+    return `${MEDIA_PATH}fireworks/images/${encodeURIComponent(product.code.trim())}.jpg`;
 }
 // ==========================================
 // SHARE API
@@ -247,7 +233,8 @@ export default function handler(req, res) {
         const products = parseCSV(
             fs.readFileSync(csvPath, "utf8")
         );
-        const id = String(req.query.code || "").trim();
+        const requestedId = String(req.query.code || "").trim();
+        const id = /^\d+$/.test(requestedId) ? `P${requestedId.padStart(3, "0")}` : requestedId;
         // Direct CSV field lookup.
         // No getField().
         const product = products.find(p =>
@@ -30724,12 +30711,12 @@ function wrappy (fn, cb) {
 import { escapeHTML } from "./html.js";
 import { getProductImage, MEDIA_PATH } from "./media.js";
 
-function productCard(product) {
+function productCard(product, index) {
     const id = escapeHTML(product.id), order = escapeHTML(product.order), name = escapeHTML(product.name);
     return `<button id="product-${id}" class="product-card" type="button" data-product-order="${order}" aria-label="Play ${name}">
         <span class="card-lantern" data-share-product="${id}" title="Share product"><img src="${MEDIA_PATH}lantern.svg" alt=""></span>
         <div class="product-image-wrapper">
-            <span class="product-id">${order}</span>
+            <span class="product-id">${index + 1}</span>
             <img class="product-image" src="${escapeHTML(getProductImage(product))}" alt="${name}" loading="lazy"
                 onerror="this.style.display='none'; this.nextElementSibling.style.display='grid';">
             <div class="image-placeholder">Not Available</div>
@@ -30976,9 +30963,7 @@ startCatalogue();
 ===== .\public\catalogue-js\media.js =====
 export const MEDIA_PATH = "2026/media/";
 
-function getProductFilename(product) {
-    return `${String(product.id).padStart(3, "0")}_${encodeURIComponent(product.code)}`;
-}
+const getProductFilename = product => encodeURIComponent(product.code.trim());
 
 export const getProductImage = product => `${MEDIA_PATH}fireworks/images/${getProductFilename(product)}.jpg`;
 export const getProductVideo = product => `${MEDIA_PATH}fireworks/videos/${getProductFilename(product)}.mp4`;
@@ -31042,6 +31027,16 @@ function showToast(text) {
 
 export async function shareProduct(product) {
     const url = new URL(`/share/${encodeURIComponent(product.id)}`, location.origin).href;
+    if (typeof navigator.share === "function") {
+        try {
+            await navigator.share({ title: product.name, url });
+            return;
+        } catch (error) {
+            if (error.name === "AbortError") return;
+            console.error("Share failed:", error);
+        }
+    }
+
     try {
         await navigator.clipboard.writeText(url);
         showToast("Product copied!");
@@ -31197,9 +31192,20 @@ button { -webkit-tap-highlight-color: transparent; }
 .product-id { position: absolute; top: 5px; left: 5px; z-index: 2; padding: 2px 5px; font-size: 10px; font-weight: 400; color: rgba(255,255,255,.65); background: rgba(0,0,0,.35); border-radius: 3px; pointer-events: none; }
 .play-icon { position: absolute; right: 7px; bottom: 7px; display: grid; width: 27px; height: 27px; place-items: center; color: #26162b; background: var(--gold); border-radius: 50%; font-size: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.3); }
 
-/* Code is the main identifier. Reserve two lines for the English name. */
+/* Product code, shot size and names */
 .product-info { display: flex; flex: 1; flex-direction: column; gap: 4px; width: 100%; padding: 8px; overflow-wrap: anywhere; }
-.product-code { color: var(--gold); font-size: clamp(18px,2.5vw,22px); font-weight: 800; line-height: 1.1; letter-spacing: .4px; }
+.product-code {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    color: var(--gold); font-size: clamp(18px,2.5vw,22px);
+    font-weight: 800; line-height: 1.1; letter-spacing: .4px;
+}
+.product-code > span:first-child { min-width: 0; }
+.product-inch-shot {
+    flex: 0 0 auto; max-width: 50%; box-sizing: border-box;
+    padding: 4px 7px; border: 1px solid #ffe6a3; border-radius: 6px;
+    background: #ffcc66; color: #251a08; text-align: right;
+    font-size: 13px; font-weight: 700; line-height: 1.25; letter-spacing: 0;
+}
 .product-name { color: var(--text); font-size: clamp(15px,2vw,17px); font-weight: 600; line-height: 1.3; }
 .product-eng-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: 2.6em; color: var(--muted); font-size: clamp(12px,1.5vw,14px); line-height: 1.3; }
 
@@ -31226,18 +31232,6 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 
 .product-card[hidden] { display: none; }
-.product-code { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.product-inch-shot {
-    flex-shrink: 0;
-    align-self: center;
-    padding: 2px 7px;
-    border: 1px solid currentColor;
-    border-radius: 6px;
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0;
-}
 
 ===== .\public\css\search-filters.css =====
 /* Sticky bars. scroll.js toggles the hidden, visible and sticky states. */
@@ -31472,8 +31466,8 @@ import { fileURLToPath } from "url";
 const app = express();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // const PUBLIC_URL = ("http://localhost:3000").replace(/\/+$/, "");
-const PUBLIC_URL = ("https://unfaintly-thiolacetic-melisa.ngrok-free.dev").replace(/\/+$/, "");
-// const PUBLIC_URL = (process.env.PUBLIC_URL || "http://localhost:3000").replace(/\/+$/, "");
+// const PUBLIC_URL = ("https://unfaintly-thiolacetic-melisa.ngrok-free.dev").replace(/\/+$/, "");
+const PUBLIC_URL = (process.env.PUBLIC_URL || "http://localhost:3000").replace(/\/+$/, "");
 
 app.use(express.json());
 // app.use(express.static(__dirname));
@@ -31550,7 +31544,8 @@ app.get("/share/:id", (req, res) => {
   }
 
   const products = parseCSV(fs.readFileSync(csvPath, "utf8"));
-  const id = req.params.id.trim();
+  const requestedId = req.params.id.trim();
+  const id = /^\d+$/.test(requestedId) ? `P${requestedId.padStart(3, "0")}` : requestedId;
   const product = products.find(p => String(p.id).trim() === id);
 
   if (!product) {
@@ -31559,7 +31554,7 @@ app.get("/share/:id", (req, res) => {
 
   const title = product.name || product.code || "Product";
   const description = product.description || title;
-  const image = mediaURL(product.image, product.folder);
+  const image = `${PUBLIC_URL}/2026/media/fireworks/images/${encodeURIComponent(product.code.trim())}.jpg`;
   const target = `/#product-${encodeURIComponent(id)}`;
 
   const escapeHTML = value => String(value).replace(/[&<>"']/g, char => ({
@@ -31580,7 +31575,7 @@ app.get("/share/:id", (req, res) => {
 <meta property="og:type" content="website">
 <meta property="og:title" content="${escapeHTML(title)}">
 <meta property="og:description" content="${escapeHTML(description)}">
-<meta property="og:url" content="${escapeHTML(`${PUBLIC_URL}/share/${encodeURIComponent(product.code)}`)}">
+<meta property="og:url" content="${escapeHTML(`${PUBLIC_URL}/share/${encodeURIComponent(id)}`)}">
 ${image ? `<meta property="og:image" content="${escapeHTML(image)}">
 <meta property="og:image:secure_url" content="${escapeHTML(image)}">
 <meta name="twitter:card" content="summary_large_image">
